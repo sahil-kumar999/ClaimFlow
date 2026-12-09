@@ -10,3 +10,5 @@ backend/**/target/
 admin-password.txt
 admin-hash.txt
 ResetAdminPassword.java
+
+frontend/tsconfig.tsbuildinfo
