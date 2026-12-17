@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { api } from '../api'
 
+
 type Policy = { id:number; policyNumber:string; insuredName:string; registrationNumber:string; mobile?:string; coverType:string; startDate:string; endDate:string; branchId:number; idv:number }
+type ImportBatch = { id:number; status:string; totalRows:number; loadedCount:number; correctedCount:number; unchangedCount:number; leftOutCount:number; errorMessage?:string }
 
 export default function Policies() {
   const [companyId, setCompanyId] = useState('1')
@@ -12,6 +14,7 @@ export default function Policies() {
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
   const [file, setFile] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
 
   async function search(e?: React.FormEvent) {
     e?.preventDefault(); setErr(''); setMsg('')
@@ -23,16 +26,36 @@ export default function Policies() {
     catch (e:any) { setErr(e.message) }
   }
 
+  async function pollBatch(id: number) {
+    for (let i = 0; i < 120; i++) {
+      const b: ImportBatch = await api(`/api/v1/policy-imports/${id}?companyId=${encodeURIComponent(companyId)}`)
+      if (b.status === 'PENDING' || b.status === 'RUNNING') {
+        setMsg(`Import ${b.status}... (batch #${b.id})`)
+        await new Promise(r => setTimeout(r, 1500))
+        continue
+      }
+      if (b.status === 'FAILED') throw new Error(b.errorMessage || 'Import failed')
+      setMsg(`Import ${b.status}: total=${b.totalRows} loaded=${b.loadedCount} corrected=${b.correctedCount} unchanged=${b.unchangedCount} leftOut=${b.leftOutCount} (batch #${b.id})`)
+      return
+    }
+    throw new Error('Import is still running. Refresh batch status later.')
+  }
+
   async function upload() {
     if (!file) { setErr('Choose a CSV file first'); return }
-    setErr(''); setMsg('')
+    setErr(''); setMsg(''); setBusy(true)
     const fd = new FormData()
     fd.append('companyId', companyId)
     fd.append('file', file)
     try {
-      const batch = await api('/api/v1/policy-imports', { method: 'POST', body: fd })
-      setMsg(`Import ${batch.status}: total=${batch.totalRows} loaded=${batch.loadedCount} corrected=${batch.correctedCount} unchanged=${batch.unchangedCount} leftOut=${batch.leftOutCount}`)
+      const batch: ImportBatch = await api('/api/v1/policy-imports', { method: 'POST', body: fd })
+      if (batch.status === 'COMPLETE') {
+        setMsg(`Import ${batch.status}: total=${batch.totalRows} loaded=${batch.loadedCount} corrected=${batch.correctedCount} unchanged=${batch.unchangedCount} leftOut=${batch.leftOutCount} (batch #${batch.id})`)
+      } else {
+        await pollBatch(batch.id)
+      }
     } catch (e:any) { setErr(e.message) }
+    finally { setBusy(false) }
   }
 
   return (
@@ -43,10 +66,10 @@ export default function Policies() {
           <div><label>Company ID</label><input value={companyId} onChange={e=>setCompanyId(e.target.value)} /></div>
           <div><label>CSV file (SGI format)</label><input type="file" accept=".csv" onChange={e=>setFile(e.target.files?.[0]||null)} /></div>
         </div>
-        <button onClick={upload}>Upload & import</button>
+        <button onClick={upload} disabled={busy}>{busy ? 'Importing...' : 'Upload & import'}</button>
         {msg && <div className="ok">{msg}</div>}
         {err && <div className="error">{err}</div>}
-        <p className="small">Expected headers include POL_NO, INSURED, MOBILE, REG_NO, MAKE_MODEL, MFG_YR, IDV, COVER, START_DT, END_DT, BRANCH, NCB, ADDON.</p>
+        <p className="small">Expected headers include POL_NO, INSURED, MOBILE, REG_NO, MAKE_MODEL, MFG_YR, IDV, COVER, START_DT, END_DT, BRANCH, NCB, ADDON. Identical completed files are detected and not re-imported.</p>
       </div>
 
       <div className="card">

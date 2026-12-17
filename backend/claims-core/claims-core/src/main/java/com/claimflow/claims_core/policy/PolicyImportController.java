@@ -1,12 +1,11 @@
 package com.claimflow.claims_core.policy;
 
-import com.claimflow.claims_core.catalog.AppUserRepository;
-import com.claimflow.claims_core.common.ApiException;
 import com.claimflow.claims_core.security.CurrentUserService;
-import java.security.Principal;
 import java.util.List;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,10 +19,12 @@ import org.springframework.web.multipart.MultipartFile;
 public class PolicyImportController {
 
 	private final PolicyImportService importService;
+	private final PolicyImportWorker importWorker;
 	private final CurrentUserService currentUserService;
 
-	public PolicyImportController(PolicyImportService importService, CurrentUserService currentUserService) {
+	public PolicyImportController(PolicyImportService importService, PolicyImportWorker importWorker, CurrentUserService currentUserService) {
 		this.importService = importService;
+		this.importWorker = importWorker;
 		this.currentUserService = currentUserService;
 	}
 
@@ -31,7 +32,22 @@ public class PolicyImportController {
 	public ResponseEntity<ImportBatch> upload(@RequestParam Long companyId, @RequestParam("file") MultipartFile file) throws Exception {
 		var user = currentUserService.requireCompany(companyId);
 		currentUserService.requireRole(user, com.claimflow.claims_core.domain.Role.ADMIN, com.claimflow.claims_core.domain.Role.HEAD_OF_MOTOR_CLAIMS, com.claimflow.claims_core.domain.Role.CLAIMS_MANAGER);
-		return ResponseEntity.ok(importService.importCsv(user.getCompanyId(), user.getId(), file));
+		ImportBatch batch = importService.startImport(user.getCompanyId(), user.getId(), file);
+		// process async when newly created pending batch; identical completed batch is returned as-is
+		if (batch.getStatus() == com.claimflow.claims_core.domain.ImportStatus.PENDING) {
+			Long batchId = batch.getId();
+			if (TransactionSynchronizationManager.isSynchronizationActive()) {
+				TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+					@Override
+					public void afterCommit() {
+						importWorker.processAsync(batchId);
+					}
+				});
+			} else {
+				importWorker.processAsync(batchId);
+			}
+		}
+		return ResponseEntity.accepted().body(batch);
 	}
 
 	@GetMapping

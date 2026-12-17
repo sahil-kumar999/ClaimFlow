@@ -199,6 +199,7 @@ public class ClaimService {
 
 	private void event(Claim c, EventType type, Stage from, Stage to, String summary, Long actorId, Long branchId) {
 		ClaimEvent e = new ClaimEvent();
+		e.setCompanyId(c.getCompanyId());
 		e.setClaimId(c.getId());
 		e.setEventType(type);
 		e.setFromStage(from);

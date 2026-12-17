@@ -24,6 +24,9 @@ public class AssessmentLine {
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
 
+	@Column(name = "company_id", nullable = false)
+	private Long companyId;
+
 	@Column(name = "assessment_id", nullable = false)
 	private Long assessmentId;
 

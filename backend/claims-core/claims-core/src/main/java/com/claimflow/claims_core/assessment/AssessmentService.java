@@ -74,6 +74,7 @@ public class AssessmentService {
                 policy.getManufactureYear(), claim.getDateOfLoss(), policy.getIdv(), voluntary, req.zeroDepApplied(), zeroDepNote);
 
         Assessment a = new Assessment();
+        a.setCompanyId(claim.getCompanyId());
         a.setClaimId(claim.getId());
         a.setVersionNo(assessmentRepository.maxVersion(claim.getId()) + 1);
         a.setAssessorId(actor.getId());
@@ -94,6 +95,7 @@ public class AssessmentService {
         List<AssessmentLine> savedLines = new ArrayList<>();
         for (var lr : calc.lines()) {
             AssessmentLine line = new AssessmentLine();
+            line.setCompanyId(claim.getCompanyId());
             line.setAssessmentId(a.getId());
             line.setLineNo(lr.lineNo());
             line.setLineType(lr.lineType());
@@ -162,6 +164,7 @@ public class AssessmentService {
 
     private void event(Claim c, EventType type, Stage from, Stage to, String summary, Long actorId) {
         ClaimEvent e = new ClaimEvent();
+        e.setCompanyId(c.getCompanyId());
         e.setClaimId(c.getId());
         e.setEventType(type);
         e.setFromStage(from);

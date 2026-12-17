@@ -59,6 +59,7 @@ public class DocumentService {
         }
 
         ClaimDocument doc = new ClaimDocument();
+        doc.setCompanyId(claim.getCompanyId());
         doc.setClaimId(claim.getId());
         doc.setDocType(docType);
         doc.setDetectedType(detectType(file.getContentType(), original));

@@ -25,6 +25,9 @@ public class ImportRow {
 	@Column(name = "batch_id", nullable = false)
 	private Long batchId;
 
+	@Column(name = "company_id", nullable = false)
+	private Long companyId;
+
 	@Column(name = "row_number", nullable = false)
 	private int rowNumber;
 

@@ -7,7 +7,6 @@ import com.claimflow.claims_core.domain.Disposition;
 import com.claimflow.claims_core.domain.ImportStatus;
 import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,17 +15,21 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class PolicyImportService {
+
+	private static final Logger log = LoggerFactory.getLogger(PolicyImportService.class);
 
 	private final PolicyRepository policyRepository;
 	private final ImportBatchRepository batchRepository;
@@ -44,13 +47,24 @@ public class PolicyImportService {
 	}
 
 	@Transactional
-	public ImportBatch importCsv(long companyId, long actorUserId, MultipartFile file) throws IOException {
+	public ImportBatch startImport(long companyId, long actorUserId, MultipartFile file) throws IOException {
 		if (file == null || file.isEmpty()) {
 			throw ApiException.validation("CSV file is required.");
 		}
 		String fileName = file.getOriginalFilename() == null ? "upload.csv" : file.getOriginalFilename();
 		byte[] bytes = file.getBytes();
 		String sha = sha256(bytes);
+
+		var completed = batchRepository.findTopByCompanyIdAndFileSha256AndStatusOrderByIdDesc(companyId, sha, ImportStatus.COMPLETE);
+		if (completed.isPresent()) {
+			log.info("Policy import skipped: identical file already imported (companyId={}, sha={}, batchId={})", companyId, sha, completed.get().getId());
+			return completed.get();
+		}
+		var latest = batchRepository.findTopByCompanyIdAndFileSha256OrderByIdDesc(companyId, sha);
+		if (latest.isPresent() && (latest.get().getStatus() == ImportStatus.PENDING || latest.get().getStatus() == ImportStatus.RUNNING)) {
+			log.info("Policy import skipped: identical file is already being processed (companyId={}, sha={}, batchId={})", companyId, sha, latest.get().getId());
+			return latest.get();
+		}
 
 		Path dir = Path.of(properties.getStorage().getImports()).toAbsolutePath().normalize();
 		Files.createDirectories(dir);
@@ -62,14 +76,20 @@ public class PolicyImportService {
 		batch.setFileName(fileName);
 		batch.setFileSha256(sha);
 		batch.setStoragePath(stored.toString());
-		batch.setStatus(ImportStatus.RUNNING);
+		batch.setStatus(ImportStatus.PENDING);
 		batch.setStartedBy(actorUserId);
 		batch.setCreatedAt(Instant.now());
-		batch = batchRepository.save(batch);
+		return batchRepository.save(batch);
+	}
+
+	public void processImport(long batchId) {
+		ImportBatch batch = batchRepository.findById(batchId).orElse(null);
+		if (batch == null) return;
+		markRunning(batchId);
 
 		int total = 0, loaded = 0, corrected = 0, unchanged = 0, leftOut = 0;
 		LocalDate today = LocalDate.now();
-		try (BufferedReader reader = new BufferedReader(new InputStreamReader(file.getInputStream(), StandardCharsets.UTF_8));
+		try (BufferedReader reader = Files.newBufferedReader(Path.of(batch.getStoragePath()), StandardCharsets.UTF_8);
 				CSVParser parser = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).setTrim(true).build().parse(reader)) {
 			for (CSVRecord record : parser) {
 				total++;
@@ -80,6 +100,7 @@ public class PolicyImportService {
 				PolicyRowNormalizer.NormalizedRow nr = PolicyRowNormalizer.normalize(raw, today);
 				ImportRow row = new ImportRow();
 				row.setBatchId(batch.getId());
+				row.setCompanyId(batch.getCompanyId());
 				row.setRowNumber((int) record.getRecordNumber());
 				row.setPolicyNumber(nr.policyNumber());
 				if (!nr.ok()) {
@@ -90,8 +111,7 @@ public class PolicyImportService {
 					continue;
 				}
 				var draft = nr.draft();
-				var branch = branchRepository.findByCompanyIdAndCode(companyId, draft.branchCode())
-						.orElse(null);
+				var branch = branchRepository.findByCompanyIdAndCode(batch.getCompanyId(), draft.branchCode()).orElse(null);
 				if (branch == null) {
 					row.setDisposition(Disposition.LEFT_OUT);
 					row.setDetail("branch not found for company: " + draft.branchCode());
@@ -99,33 +119,45 @@ public class PolicyImportService {
 					rowRepository.save(row);
 					continue;
 				}
-				Policy existing = policyRepository.findByCompanyIdAndPolicyNumber(companyId, draft.policyNumber()).orElse(null);
-				if (existing == null) {
-					Policy p = toPolicy(companyId, branch.getId(), draft);
+				Policy existingPolicy = policyRepository.findByCompanyIdAndPolicyNumber(batch.getCompanyId(), draft.policyNumber()).orElse(null);
+				if (existingPolicy == null) {
+					Policy p = toPolicy(batch.getCompanyId(), branch.getId(), draft);
 					policyRepository.save(p);
 					row.setDisposition(nr.corrections().isEmpty() ? Disposition.LOADED : Disposition.CORRECTED);
 					row.setDetail(nr.corrections().isEmpty() ? "loaded" : String.join("; ", nr.corrections()));
 					if (nr.corrections().isEmpty()) loaded++; else corrected++;
-				} else if (existing.getFingerprint().equals(draft.fingerprint())) {
+				} else if (existingPolicy.getFingerprint().equals(draft.fingerprint())) {
 					row.setDisposition(Disposition.UNCHANGED);
 					row.setDetail("unchanged");
 					unchanged++;
 				} else {
-					apply(existing, branch.getId(), draft);
-					policyRepository.save(existing);
+					apply(existingPolicy, branch.getId(), draft);
+					policyRepository.save(existingPolicy);
 					row.setDisposition(Disposition.CORRECTED);
 					row.setDetail(nr.corrections().isEmpty() ? "updated" : String.join("; ", nr.corrections()));
 					corrected++;
 				}
 				rowRepository.save(row);
 			}
+			markComplete(batchId, total, loaded, corrected, unchanged, leftOut);
+			log.info("Policy import completed batchId={} total={} loaded={} corrected={} unchanged={} leftOut={}", batchId, total, loaded, corrected, unchanged, leftOut);
 		} catch (Exception e) {
-			batch.setStatus(ImportStatus.FAILED);
-			batch.setErrorMessage(safeMsg(e));
-			batch.setFinishedAt(Instant.now());
-			batchRepository.save(batch);
-			throw e instanceof RuntimeException re ? re : new RuntimeException(e);
+			log.error("Policy import failed batchId={}", batchId, e);
+			markFailed(batchId, total, loaded, corrected, unchanged, leftOut, safeMsg(e));
 		}
+	}
+
+	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	public void markRunning(long batchId) {
+		ImportBatch batch = batchRepository.findById(batchId).orElseThrow();
+		batch.setStatus(ImportStatus.RUNNING);
+		batch.setErrorMessage(null);
+		batchRepository.save(batch);
+	}
+
+	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	public void markComplete(long batchId, int total, int loaded, int corrected, int unchanged, int leftOut) {
+		ImportBatch batch = batchRepository.findById(batchId).orElseThrow();
 		batch.setTotalRows(total);
 		batch.setLoadedCount(loaded);
 		batch.setCorrectedCount(corrected);
@@ -133,11 +165,25 @@ public class PolicyImportService {
 		batch.setLeftOutCount(leftOut);
 		batch.setStatus(ImportStatus.COMPLETE);
 		batch.setFinishedAt(Instant.now());
-		return batchRepository.save(batch);
+		batchRepository.save(batch);
+	}
+
+	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	public void markFailed(long batchId, int total, int loaded, int corrected, int unchanged, int leftOut, String error) {
+		ImportBatch batch = batchRepository.findById(batchId).orElseThrow();
+		batch.setStatus(ImportStatus.FAILED);
+		batch.setErrorMessage(error);
+		batch.setFinishedAt(Instant.now());
+		batch.setTotalRows(total);
+		batch.setLoadedCount(loaded);
+		batch.setCorrectedCount(corrected);
+		batch.setUnchangedCount(unchanged);
+		batch.setLeftOutCount(leftOut);
+		batchRepository.save(batch);
 	}
 
 	@Transactional(readOnly = true)
-	public List<ImportBatch> list(long companyId) {
+	public java.util.List<ImportBatch> list(long companyId) {
 		return batchRepository.findByCompanyIdOrderByIdDesc(companyId);
 	}
 
@@ -147,7 +193,7 @@ public class PolicyImportService {
 	}
 
 	@Transactional(readOnly = true)
-	public List<ImportRow> rows(long companyId, long batchId) {
+	public java.util.List<ImportRow> rows(long companyId, long batchId) {
 		get(companyId, batchId);
 		return rowRepository.findByBatchIdOrderByRowNumber(batchId, org.springframework.data.domain.Pageable.unpaged()).getContent();
 	}
