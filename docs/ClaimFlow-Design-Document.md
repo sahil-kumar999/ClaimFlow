@@ -181,6 +181,29 @@ Allowed transitions (implemented):
 - Stage no-skip rule and audit trail: covered in section 5.
 - Claim number format and FY/branch scoping: covered in section 4.
 
+## Policy import repeat-load verification
+
+- Verification date: 2026-12-18
+- Test fixture: 3 data rows, including 2 valid policies and 1 row with a missing insured name.
+- First load:
+  - Total rows: 3
+  - Loaded: 2
+  - Corrected: 0
+  - Unchanged: 0
+  - Left out: 1
+  - Database policy rows added: 2
+- Second load of the identical file:
+  - Duplicate protection returned the completed first batch.
+  - Database policy rows remained 2.
+  - The report was identical to the first report.
+- Row-count reconciliation:
+  - `loaded count (2) = data-file row count (3) - left-out count (1)`.
+  - `loaded + corrected + unchanged + left-out = total rows`.
+- Evidence:
+  - [load1.csv](./load1.csv)
+  - [load2.csv](./load2.csv)
+  - Automated integration test: `PolicyImportServiceIntegrationTest`.
+
 ## Approval
 - Mentor review: __________________________
 - Decision: APPROVED / CHANGES REQUESTED
@@ -191,3 +214,4 @@ Allowed transitions (implemented):
 | Version | Date | Author | Change |
 |---|---|---|---|
 | 1.0 (Draft) | 2026-12-11 | Sahil / Codex assist | Initial design document covering required 5 sections |
+| 1.1 (Draft) | 2026-12-18 | ClaimFlow delivery team | Added repeat-load and row-count reconciliation evidence |
