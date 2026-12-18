@@ -9,7 +9,9 @@ import com.claimflow.claims_core.catalog.Company;
 import com.claimflow.claims_core.catalog.CompanyRepository;
 import com.claimflow.claims_core.domain.Role;
 import com.claimflow.claims_core.domain.Disposition;
+import com.claimflow.claims_core.domain.ImportStatus;
 import com.claimflow.claims_core.policy.ImportBatch;
+import com.claimflow.claims_core.policy.ImportBatchRepository;
 import com.claimflow.claims_core.policy.ImportRowRepository;
 import com.claimflow.claims_core.policy.PolicyImportService;
 
@@ -46,14 +48,15 @@ class ClaimsCoreApplicationTests {
     @Autowired
     private ImportRowRepository importRowRepository;
 
+    @Autowired
+    private ImportBatchRepository importBatchRepository;
+
     @Test
     void importsCsvAndMatchesDatabaseRowCount() throws Exception {
 
-        // 1. Find the test company
         Company company = companyRepository.findByCode("SGI")
                 .orElseThrow();
 
-        // 2. Create a test user
         AppUser user = new AppUser();
         user.setCompanyId(company.getId());
         user.setUsername("rahul-test-user");
@@ -61,10 +64,8 @@ class ClaimsCoreApplicationTests {
         user.setFullName("Rahul Test");
         user.setRole(Role.CLAIMS_MANAGER);
         user.setActive(true);
-
         user = appUserRepository.save(user);
 
-        // 3. Prepare sample CSV data
         String csv = """
         POL_NO,INSURED,MOBILE,REG_NO,MAKE_MODEL,MFG_YR,IDV,COVER,START_DT,END_DT,BRANCH,NCB,ADDON
         TESTPOL001,Test Customer,9876543210,MH12AB1234,Maruti Swift,2022,500000,COMPREHENSIVE,2026-01-01,2026-12-31,PNQ,20,ZD
@@ -79,18 +80,22 @@ class ClaimsCoreApplicationTests {
                 csv.getBytes()
         );
 
-        // 4. Import the CSV
-        ImportBatch batch = importService.importCsv(
-                company.getId(),
-                user.getId(),
-                file
-        );
+        // Start import
+        ImportBatch batch = importService.startImport(
+                company.getId(), user.getId(), file);
 
-        // 5. Count actual database rows
+        assertEquals(ImportStatus.PENDING, batch.getStatus());
+
+        // Process import synchronously for deterministic testing
+        importService.processImport(batch.getId());
+
+        // Reload updated batch
+        batch = importBatchRepository.findById(batch.getId())
+                .orElseThrow();
+
         long actualRows =
                 importRowRepository.countByBatchId(batch.getId());
 
-        // 6. Print import report
         System.out.println("Total rows: " + batch.getTotalRows());
         System.out.println("Loaded: " + batch.getLoadedCount());
         System.out.println("Corrected: " + batch.getCorrectedCount());
@@ -98,45 +103,38 @@ class ClaimsCoreApplicationTests {
         System.out.println("Left out: " + batch.getLeftOutCount());
         System.out.println("Actual database rows: " + actualRows);
 
-        // 7. Verify total row count
+        assertEquals(ImportStatus.COMPLETE, batch.getStatus());
         assertEquals(3, batch.getTotalRows());
-assertEquals(3, actualRows);
-assertEquals(1, batch.getLeftOutCount());
+        assertEquals(3, actualRows);
+        assertEquals(1, batch.getLeftOutCount());
 
-        // 8. Verify row-level counts against report counts
-        assertEquals(
-                batch.getLoadedCount(),
+        assertEquals(batch.getLoadedCount(),
                 importRowRepository.countByBatchIdAndDisposition(
-                        batch.getId(), Disposition.LOADED)
-        );
+                        batch.getId(), Disposition.LOADED));
 
-        assertEquals(
-                batch.getCorrectedCount(),
+        assertEquals(batch.getCorrectedCount(),
                 importRowRepository.countByBatchIdAndDisposition(
-                        batch.getId(), Disposition.CORRECTED)
-        );
+                        batch.getId(), Disposition.CORRECTED));
 
-        assertEquals(
-                batch.getUnchangedCount(),
+        assertEquals(batch.getUnchangedCount(),
                 importRowRepository.countByBatchIdAndDisposition(
-                        batch.getId(), Disposition.UNCHANGED)
-        );
+                        batch.getId(), Disposition.UNCHANGED));
 
-        assertEquals(
-                batch.getLeftOutCount(),
+        assertEquals(batch.getLeftOutCount(),
                 importRowRepository.countByBatchIdAndDisposition(
-                        batch.getId(), Disposition.LEFT_OUT)
-        );
-        // 9. Verify duplicate file upload
-ImportBatch secondBatch = importService.importCsv(
-        company.getId(),
-        user.getId(),
-        file
-);
+                        batch.getId(), Disposition.LEFT_OUT));
 
-System.out.println("First batch ID: " + batch.getId());
-System.out.println("Second batch ID: " + secondBatch.getId());
-System.out.println("Second batch rows: "
-        + importRowRepository.countByBatchId(secondBatch.getId()));
+        // Verify duplicate file protection
+        ImportBatch secondBatch = importService.startImport(
+                company.getId(), user.getId(), file);
+
+        System.out.println("First batch ID: " + batch.getId());
+        System.out.println("Second batch ID: " + secondBatch.getId());
+        System.out.println("Second batch status: " + secondBatch.getStatus());
+
+        assertEquals(batch.getId(), secondBatch.getId());
+        assertEquals(ImportStatus.COMPLETE, secondBatch.getStatus());
+        assertEquals(3,
+                importRowRepository.countByBatchId(secondBatch.getId()));
     }
 }
