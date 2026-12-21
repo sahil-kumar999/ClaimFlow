@@ -15,8 +15,17 @@ export async function api(path: string, opts: RequestInit = {}) {
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!res.ok) {
-    const msg = (data && (data.message || data.error)) || `Request failed (${res.status})`;
-    throw new Error(msg);
+    if (res.status === 401) { clearToken(); if (!location.pathname.includes('/login')) location.href = '/login'; }
+    const msg = (data && (data.message || data.error || data.detail)) || (typeof data === 'string' ? data : '') || `Request failed (${res.status})`;
+    throw new Error(`${res.status}: ${msg}`);
   }
   return data;
 }
+
+export function parseJwt(token: string): any {
+  try { const base = token.split('.')[1]; return JSON.parse(atob(base.replace(/-/g, '+').replace(/_/g, '/'))); } catch { return null; }
+}
+
+export type Claim = { id:number; claimNumber:string; stage:string; policyId:number; branchId:number; dateOfLoss:string; reportedOn:string; registrationNumber:string; vehicleClass:string; assignedSurveyorId?:number; settlementMode:string; incidentNote?:string; companyId:number; financialYear:string; sequenceNumber:number }
+export type Policy = { id:number; policyNumber:string; insuredName:string; registrationNumber:string; mobile?:string; coverType:string; startDate:string; endDate:string; branchId:number; idv:number }
+export type ImportBatch = { id:number; status:string; totalRows:number; loadedCount:number; correctedCount:number; unchangedCount:number; leftOutCount:number; errorMessage?:string; fileName?:string }
