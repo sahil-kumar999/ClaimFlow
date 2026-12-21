@@ -115,6 +115,10 @@ This document records the agreed design for the ClaimFlow core claims module so 
 
 Example: `PNQ/2026-27/000001`
 
+- `BRANCH_CODE`: branch code (e.g., `PNQ`, `KOP`)
+- `FINANCIAL_YEAR`: Indian FY `YYYY-YY` (e.g., `2026-27`)
+- `SEQUENCE`: 6-digit zero-padded number (e.g., `000001`)
+
 ### Rules
 - Sequence is generated per **company + branch + financial year**.
 - Financial year is Indian FY (April-March) derived from claim `reportedOn` date:
@@ -122,16 +126,30 @@ Example: `PNQ/2026-27/000001`
   - Else: FY starts previous year
   - Format: `YYYY-YY` (e.g., `2026-27`)
 - Sequence starts at 1 and increments by 1 (`000001`, `000002`, ... zero-padded to 6 digits).
-- Number allocation uses DB row upsert/update in a transaction (`claim_number_seq` table) to avoid duplicates under concurrency.
 - Claim stores `claim_number`, `financial_year`, `sequence_number`, `branch_id`, `company_id`.
 
+### Generation decision (sequence vs locked counter)
+**Chosen:** DB-backed locked counter table (`claim_number_seq`) with an atomic upsert:
+`INSERT ... ON CONFLICT (company_id, branch_id, financial_year) DO UPDATE SET last_number = claim_number_seq.last_number + 1 RETURNING last_number`.
+
+Why this over a database sequence object:
+- Numbering must restart at 1 for every **company + branch + financial year** combination. A Postgres sequence object would require creating/managing one sequence per combination (dynamic DDL) or one shared sequence (cannot reset per branch/FY).
+- The counter table naturally keys by `(company_id, branch_id, financial_year)` and gives a single atomic increment point per key.
+- `ON CONFLICT ... DO UPDATE ... RETURNING` takes a row-level lock for the counter row, so concurrent registrations serialize on that key and cannot get duplicates.
+- Allocation runs inside the registration transaction (`@Transactional`), so successful registrations produce consecutive numbers with no gaps.
+
+**Not chosen:** global/per-entity database sequence - does not model per-branch/per-FY reset cleanly and is harder to audit/operate.
+
 ### Data model (relevant)
-- `claim_number_seq(company_id, branch_id, financial_year, last_number, UNIQUE(company_id, branch_id, financial_year))`
-- `claim(... claim_number UNIQUE, sequence_number, financial_year, ...)`
+- `claim_number_seq(company_id, branch_id, financial_year, last_number, PRIMARY KEY(company_id, branch_id, financial_year))`
+- `claim(... claim_number UNIQUE(company_id, claim_number), sequence_number, financial_year, UNIQUE(company_id, branch_id, financial_year, sequence_number))`
+
+### Verification
+- Automated integration test: `ClaimNumberConcurrencyIntegrationTest` starts 20 parallel registrations for one company+branch+FY and asserts 20 unique claim numbers, no gaps, and consecutive sequence values `000001`..`000020` with prefix `PNQ/2026-27/`.
 
 ### Assumptions / open questions
 - A8: Number is issued at registration time using `reportedOn` date (current implementation). Confirm if business expects loss-date or registration-date basis.
-- A9: On transaction rollback the sequence row may advance in some DB patterns; acceptance target is uniqueness + no duplicates (concurrency-safe), not gap-free numbering.
+- A9: Successful parallel registrations produce consecutive numbers with no gaps (verified by concurrency test). If a registration transaction rolls back after allocation in a future flow, gap-handling policy should be confirmed with business (current implementation allocates inside the same DB transaction).
 
 ---
 
