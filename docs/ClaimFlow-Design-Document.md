@@ -165,6 +165,25 @@ Allowed transitions (implemented):
 - Assessment allowed only in INSPECTED/ASSESSED; approval allowed only in ASSESSED.
 - Approval blocked when assessment is stopped (repair > 75% of IDV or payable > IDV), required docs missing, approver lacks limit, or approver is same as assessor (except ADMIN override).
 
+### Policy Coverage Validation (Week 3)
+
+**Business Rule:**
+
+A policy is considered in force on the date of loss when the date of loss falls on or between the policy start date and policy end date, inclusive of both dates.
+
+**Validation Requirements:**
+- Claim registration must validate the policy coverage against the date of loss.
+- If the date of loss is within the policy coverage period, claim registration is allowed.
+- If the date of loss is before the policy start date or after the policy end date, claim registration must be refused with a validation error.
+
+**Expected Test Scenarios:**
+1. Valid coverage: Register a claim when the date of loss falls within the policy period. The claim should be registered successfully.
+2. Invalid coverage: Attempt registration when the date of loss is outside the policy period. The system should reject the request with a validation error.
+
+**Implementation:** Validation is enforced in `ClaimService` using `CoverRules.inForce()`.
+
+**Testing:** Both outcomes are covered by JUnit tests in `ClaimServiceTest`.
+
 ### Audit/history
 - Claim stage/assignment/assessment/approval actions are recorded in `claim_event` (event type, from/to stage, summary, actor, timestamp).
 
