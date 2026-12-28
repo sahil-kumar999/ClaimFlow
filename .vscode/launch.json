@@ -1,0 +1,31 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "Debug ClaimsCore (Spring Boot)",
+      "request": "launch",
+      "mainClass": "com.claimflow.claims_core.ClaimsCoreApplication",
+      "projectName": "claims-core",
+      "cwd": "${workspaceFolder}/backend/claims-core/claims-core",
+      "envFile": "${workspaceFolder}/.env"
+    },
+    {
+      "type": "chrome",
+      "name": "Launch Frontend (Chrome)",
+      "request": "launch",
+      "url": "http://localhost:5173",
+      "webRoot": "${workspaceFolder}/frontend"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "ClaimFlow: Backend + Frontend",
+      "configurations": [
+        "Debug ClaimsCore (Spring Boot)",
+        "Launch Frontend (Chrome)"
+      ],
+      "stopAll": true
+    }
+  ]
+}
