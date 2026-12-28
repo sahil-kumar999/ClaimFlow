@@ -1,0 +1,51 @@
+# Render Blueprint: https://dashboard.render.com/blueprints
+# Deploy from the GitHub repo; set CLAIMFLOW_JWT_SECRET if you prefer your own value.
+databases:
+  - name: claimflow-db
+    databaseName: claimflow_db
+    user: claimflow_user
+    plan: free
+
+services:
+  - type: web
+    name: claimflow
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: staging
+      - key: SPRING_DATASOURCE_HOST
+        fromDatabase:
+          name: claimflow-db
+          property: host
+      - key: SPRING_DATASOURCE_PORT
+        fromDatabase:
+          name: claimflow-db
+          property: port
+      - key: SPRING_DATASOURCE_DATABASE
+        fromDatabase:
+          name: claimflow-db
+          property: database
+      - key: SPRING_DATASOURCE_SSLMODE
+        value: require
+      - key: SPRING_DATASOURCE_USERNAME
+        fromDatabase:
+          name: claimflow-db
+          property: user
+      - key: SPRING_DATASOURCE_PASSWORD
+        fromDatabase:
+          name: claimflow-db
+          property: password
+      - key: CLAIMFLOW_JWT_SECRET
+        generateValue: true
+      - key: CLAIMFLOW_CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: CLAIMFLOW_DOCUMENTS_PATH
+        value: /app/storage/documents
+      - key: CLAIMFLOW_IMPORTS_PATH
+        value: /app/storage/imports
+      - key: SPRING_RABBITMQ_LISTENER_SIMPLE_AUTO_STARTUP
+        value: "false"

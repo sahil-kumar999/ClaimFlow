@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+data/
+frontend/node_modules/
+frontend/dist/
+backend/**/target/
+*.log
+*.class
+admin-password.txt
+admin-hash.txt
+ResetAdminPassword.java
+
+frontend/tsconfig.tsbuildinfo

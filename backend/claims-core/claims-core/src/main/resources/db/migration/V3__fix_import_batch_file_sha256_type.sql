@@ -1,0 +1,2 @@
+ALTER TABLE import_batch
+ALTER COLUMN file_sha256 TYPE VARCHAR(64);
