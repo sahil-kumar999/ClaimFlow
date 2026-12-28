@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -38,5 +39,14 @@ public class ApiExceptionHandler {
 				"status", 400,
 				"code", "VALIDATION",
 				"message", msg));
+	}
+
+	@ExceptionHandler(MaxUploadSizeExceededException.class)
+	public ResponseEntity<Map<String, Object>> handleTooLarge(MaxUploadSizeExceededException ex) {
+		return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(Map.of(
+				"timestamp", Instant.now().toString(),
+				"status", 413,
+				"code", "FILE_TOO_LARGE",
+				"message", "File exceeds the maximum allowed size of 10 MB."));
 	}
 }

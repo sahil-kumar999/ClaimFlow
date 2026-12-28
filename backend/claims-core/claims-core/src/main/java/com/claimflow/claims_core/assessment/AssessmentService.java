@@ -139,8 +139,10 @@ public class AssessmentService {
         var a = assessmentRepository.findFirstByClaimIdOrderByVersionNoDesc(claimId).orElseThrow(() -> ApiException.validation("No assessment found."));
         if (a.isStopped()) throw ApiException.validation("Assessment is stopped (repair >75% of IDV or payable > IDV). Cannot approve.");
         var present = documentRepository.findByClaimIdOrderByUploadedAtAsc(claim.getId()).stream().map(d -> d.getDocType()).collect(Collectors.toSet());
-        var missing = RequiredDocuments.missing(present);
-        if (!missing.isEmpty()) throw ApiException.validation("Required documents missing before approval: " + missing);
+        var required = RequiredDocuments.forClaim(claim);
+        var missing = RequiredDocuments.missing(required, present);
+        if (!missing.isEmpty()) throw ApiException.validation("Required " + RequiredDocuments.claimType(claim)
+                + " documents missing before approval: " + missing);
         if (a.getAssessorId().equals(actor.getId()) && actor.getRole() != Role.ADMIN) {
             throw ApiException.validation("You cannot approve your own assessment.");
         }

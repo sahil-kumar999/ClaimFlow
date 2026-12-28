@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { PlusCircle, RefreshCw, Search, UserPlus, ArrowRightLeft, ClipboardCheck, BadgeCheck, AlertTriangle } from 'lucide-react'
-import { api, type Claim } from '../api'
+import { PlusCircle, RefreshCw, Search, UserPlus, ArrowRightLeft, ClipboardCheck, BadgeCheck, AlertTriangle, FileText, UploadCloud, Eye, Paperclip } from 'lucide-react'
+import { api, apiDownload, type Claim, type ClaimDocument, type DocumentRequirements } from '../api'
 
 const STAGES = ['SURVEY_ASSIGNED','INSPECTED','ASSESSED','APPROVED','REJECTED','REPAIRED','SETTLED','CLOSED','CANCELLED']
 const REASONS = ['','POLICY_NOT_IN_FORCE','NOT_COVERED','LATE_INTIMATION','FRAUD_SUSPECTED','INSUFFICIENT_DOCUMENTS','DUPLICATE_CLAIM','OTHER']
+const DOC_TYPES = ['DRIVING_LICENCE','REGISTRATION_CERTIFICATE','DAMAGE_PHOTO','GARAGE_BILL']
+const DOC_LABELS: Record<string,string> = { DRIVING_LICENCE:'Driving licence', REGISTRATION_CERTIFICATE:'Registration certificate', DAMAGE_PHOTO:'Accident / damage photo', GARAGE_BILL:'Repair bill / invoice' }
 
 function stageBadge(stage: string) {
   const s = stage?.toUpperCase()
@@ -19,7 +21,7 @@ export default function Claims() {
   const [loading, setLoading] = useState(false)
   const [q, setQ] = useState('')
   const [stageFilter, setStageFilter] = useState('ALL')
-  const [tab, setTab] = useState<'list'|'register'|'actions'|'assessment'>('list')
+  const [tab, setTab] = useState<'list'|'register'|'actions'|'assessment'|'documents'>('list')
 
   const [policyId, setPolicyId] = useState('')
   const [dateOfLoss, setDateOfLoss] = useState('')
@@ -43,6 +45,13 @@ export default function Claims() {
   const [linesJson, setLinesJson] = useState('[{"lineType":"PART","partName":"Front bumper","material":"PLASTIC","claimed":8500,"remarks":""},{"lineType":"LABOUR","partName":"Bumper fitment","claimed":1200}]')
   const [assessment, setAssessment] = useState<any>(null)
   const [approvalNote, setApprovalNote] = useState('')
+
+  const [docClaimId, setDocClaimId] = useState('')
+  const [docType, setDocType] = useState('DAMAGE_PHOTO')
+  const [docFile, setDocFile] = useState<File | null>(null)
+  const [documents, setDocuments] = useState<ClaimDocument[]>([])
+  const [requirements, setRequirements] = useState<DocumentRequirements | null>(null)
+  const [docBusy, setDocBusy] = useState(false)
 
   async function load() {
     setErr(''); setLoading(true)
@@ -93,6 +102,38 @@ export default function Claims() {
     try { const r = await api(`/api/v1/claims/${assessClaimId}/approve?companyId=${companyId}`, { method:'POST', body: JSON.stringify({ note: approvalNote }) }); setMsg(`Claim ${r.claimId} ${r.status}`); await load() }
     catch (e:any) { setErr(e.message) }
   }
+  async function loadDocuments(id = docClaimId) {
+    if (!id.trim()) { setErr('Enter a claim ID first'); return }
+    setErr(''); setDocBusy(true)
+    try {
+      const [docs, req] = await Promise.all([
+        api(`/api/v1/claims/${id}/documents?companyId=${companyId}`),
+        api(`/api/v1/claims/${id}/documents/missing?companyId=${companyId}`)
+      ])
+      setDocuments(docs); setRequirements(req)
+    } catch (e:any) { setErr(e.message) }
+    finally { setDocBusy(false) }
+  }
+  async function uploadDocument(e: React.FormEvent) {
+    e.preventDefault(); setErr(''); setMsg('')
+    if (!docClaimId.trim()) { setErr('Enter a claim ID first'); return }
+    if (!docFile) { setErr('Choose a JPG, PNG or PDF file first'); return }
+    setDocBusy(true)
+    try {
+      const fd = new FormData()
+      fd.append('file', docFile)
+      const saved = await api(`/api/v1/claims/${docClaimId}/documents?companyId=${companyId}&docType=${docType}`, { method:'POST', body: fd })
+      setMsg(`Uploaded ${DOC_LABELS[saved.docType] || saved.docType} — ${saved.detectedType}, ${Math.round(saved.byteSize/1024)} KB`)
+      setDocFile(null)
+      await loadDocuments()
+    } catch (err:any) { setErr(err.message) }
+    finally { setDocBusy(false) }
+  }
+  async function viewDocument(docId: number) {
+    setErr('')
+    try { await apiDownload(`/api/v1/claims/${docClaimId}/documents/${docId}/download?companyId=${companyId}`) }
+    catch (e:any) { setErr(e.message) }
+  }
 
   const filtered = useMemo(() => claims.filter(c => {
     const hay = `${c.id} ${c.claimNumber} ${c.registrationNumber} ${c.stage} ${c.policyId}`.toLowerCase()
@@ -134,8 +175,8 @@ export default function Claims() {
         <div className="panel-head">
           <div><h2>Claims workspace</h2><p>Use tabs to view claims, register a new claim, take actions, or manage assessment.</p></div>
           <div className="btn-row" style={{marginTop:0}}>
-            {(['list','register','actions','assessment'] as const).map(t => (
-              <button key={t} className={`btn ${tab===t?'':'secondary'}`} onClick={()=>setTab(t)}>{t==='list'?'Claims list':t==='register'?'Register claim':t==='actions'?'Claim actions':'Assessment'}</button>
+            {(['list','register','actions','assessment','documents'] as const).map(t => (
+              <button key={t} className={`btn ${tab===t?'':'secondary'}`} onClick={()=>{setTab(t); if(t==='documents' && docClaimId) loadDocuments()}}>{t==='list'?'Claims list':t==='register'?'Register claim':t==='actions'?'Claim actions':t==='assessment'?'Assessment':'Documents'}</button>
             ))}
           </div>
         </div>
@@ -156,7 +197,10 @@ export default function Claims() {
                   {filtered.map(c => (
                     <tr key={c.id}>
                       <td>{c.id}</td><td style={{fontWeight:600}}>{c.claimNumber}</td><td>{stageBadge(c.stage)}</td><td>{c.policyId}</td><td>{c.registrationNumber}</td><td>{c.dateOfLoss}</td><td>{c.reportedOn}</td><td>{c.assignedSurveyorId ?? '-'}</td>
-                      <td><button className="btn secondary" style={{padding:'6px 10px',fontSize:12}} onClick={()=>{setActId(String(c.id)); setAssessClaimId(String(c.id)); setTab('actions')}}>Manage</button></td>
+                      <td><div className="btn-row" style={{marginTop:0,gap:6}}>
+                        <button className="btn secondary" style={{padding:'6px 10px',fontSize:12}} onClick={()=>{setActId(String(c.id)); setAssessClaimId(String(c.id)); setTab('actions')}}>Manage</button>
+                        <button className="btn secondary" style={{padding:'6px 10px',fontSize:12}} onClick={()=>{setDocClaimId(String(c.id)); setTab('documents'); loadDocuments(String(c.id))}}><Paperclip size={13} /> Docs</button>
+                      </div></td>
                     </tr>
                   ))}
                   {!loading && filtered.length===0 && <tr><td colSpan={9}><div className="empty">No claims found for the selected filters.</div></td></tr>}
@@ -249,6 +293,68 @@ export default function Claims() {
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {tab === 'documents' && (
+          <div className="panel-body">
+            <div className="form-grid">
+              <div><label>Company ID</label><input value={companyId} onChange={e=>setCompanyId(e.target.value)} /></div>
+              <div><label>Claim ID *</label><input value={docClaimId} onChange={e=>setDocClaimId(e.target.value)} placeholder="Claim ID" /></div>
+              <div style={{display:'flex',alignItems:'end'}}><button className="btn secondary" onClick={()=>loadDocuments()} disabled={docBusy}><FileText size={16} /> Load documents</button></div>
+            </div>
+
+            {requirements && (
+              <div className="alert info" style={{marginTop:16}}>
+                <div style={{fontWeight:600,marginBottom:8}}>Required documents for {requirements.claimType} claim</div>
+                <div className="btn-row" style={{marginTop:0,gap:8}}>
+                  {requirements.required.map(d => (
+                    <span key={d} className={`badge ${requirements.present.includes(d) ? 'green' : 'amber'}`}>
+                      {requirements.present.includes(d) ? '✓ ' : '• '}{DOC_LABELS[d] || d}
+                    </span>
+                  ))}
+                </div>
+                <div className="small" style={{marginTop:8}}>
+                  Allowed: JPG, PNG, PDF (damage photos must be JPG/PNG). Max {Math.round(requirements.maxFileSizeBytes/1024/1024)} MB.
+                  Content is verified on the server; renamed or oversized files are rejected.
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={uploadDocument} style={{marginTop:18}}>
+              <div className="form-grid">
+                <div><label>Document type *</label><select value={docType} onChange={e=>setDocType(e.target.value)}>{DOC_TYPES.map(d=><option key={d} value={d}>{DOC_LABELS[d]}</option>)}</select></div>
+                <div className="span-3"><label>File (JPG / PNG / PDF) *</label>
+                  <div className="upload-box">
+                    <input type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={e=>setDocFile(e.target.files?.[0]||null)} />
+                    <div className="file-name">{docFile ? <>Selected: <strong>{docFile.name}</strong> ({Math.round(docFile.size/1024)} KB)</> : 'Choose an accident photo, repair bill or PDF document.'}</div>
+                  </div>
+                </div>
+              </div>
+              <div className="btn-row">
+                <button className="btn" type="submit" disabled={docBusy || !docClaimId.trim()}><UploadCloud size={16} /> {docBusy ? 'Working...' : 'Upload document'}</button>
+              </div>
+            </form>
+
+            <div className="table-wrap" style={{marginTop:20}}>
+              <table className="data-table">
+                <thead><tr><th>ID</th><th>Document type</th><th>Detected content</th><th>Size</th><th>Uploaded at</th><th>File</th></tr></thead>
+                <tbody>
+                  {documents.map(d => (
+                    <tr key={d.id}>
+                      <td>{d.id}</td>
+                      <td style={{fontWeight:600}}>{DOC_LABELS[d.docType] || d.docType}</td>
+                      <td>{d.detectedType}</td>
+                      <td>{Math.round(d.byteSize/1024)} KB</td>
+                      <td>{d.uploadedAt?.replace('T',' ').slice(0,19)}</td>
+                      <td><button className="btn secondary" style={{padding:'6px 10px',fontSize:12}} onClick={()=>viewDocument(d.id)}><Eye size={13} /> View</button></td>
+                    </tr>
+                  ))}
+                  {!docBusy && documents.length===0 && <tr><td colSpan={6}><div className="empty">No documents uploaded for this claim yet.</div></td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <div className="alert info" style={{marginTop:16}}>Server-side validation checks maximum size, allowed extensions and real file content (magic bytes). Required documents are enforced by claim type before approval.</div>
           </div>
         )}
       </div>

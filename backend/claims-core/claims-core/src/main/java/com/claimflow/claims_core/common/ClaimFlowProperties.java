@@ -1,6 +1,7 @@
 package com.claimflow.claims_core.common;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.unit.DataSize;
 
 @ConfigurationProperties(prefix = "claimflow")
 public class ClaimFlowProperties {
@@ -8,6 +9,7 @@ public class ClaimFlowProperties {
 	private boolean seed;
 	private final Jwt jwt = new Jwt();
 	private final Storage storage = new Storage();
+	private final Documents documents = new Documents();
 
 	public boolean isSeed() {
 		return seed;
@@ -23,6 +25,22 @@ public class ClaimFlowProperties {
 
 	public Storage getStorage() {
 		return storage;
+	}
+
+	public Documents getDocuments() {
+		return documents;
+	}
+
+	public static class Documents {
+		private DataSize maxFileSize = DataSize.ofMegabytes(10);
+
+		public DataSize getMaxFileSize() {
+			return maxFileSize;
+		}
+
+		public void setMaxFileSize(DataSize maxFileSize) {
+			this.maxFileSize = maxFileSize;
+		}
 	}
 
 	public static class Jwt {

@@ -204,10 +204,24 @@ A policy is considered in force on the date of loss when the date of loss falls 
 ### Audit/history
 - Claim stage/assignment/assessment/approval actions are recorded in `claim_event` (event type, from/to stage, summary, actor, timestamp).
 
+## 6. Claim document management (Week 4)
+- Endpoints under `/api/v1/claims/{claimId}/documents`: `POST` (multipart `docType` + `file`), `GET` (list), `GET /missing` (requirements), `GET /{docId}/download` (authenticated view/download).
+- Accepted document categories (`DocType`): `DRIVING_LICENCE`, `REGISTRATION_CERTIFICATE`, `DAMAGE_PHOTO` (accident/damage photos), `GARAGE_BILL` (repair bills / PDF documents).
+- Server-side validation (`DocumentContentValidator`):
+  - Maximum file size: 10 MB (`claimflow.documents.max-file-size`, `spring.servlet.multipart.max-file-size`); oversized requests return `413 FILE_TOO_LARGE`.
+  - Allowed formats: JPG/JPEG, PNG, PDF. `DAMAGE_PHOTO` accepts images only (JPG/PNG).
+  - Actual file content is inspected via magic bytes (`FF D8 FF` JPEG, PNG signature, `%PDF-` + `%%EOF`), never the client `Content-Type` or extension alone. Extension must match sniffed content; spoofed, unsupported, empty or oversized files are rejected with `422 VALIDATION` (or `413`) and no file/DB record is written.
+  - `detected_type` stores the server-detected MIME type and is used for download `Content-Type`.
+- Required documents by claim type (`RequiredDocuments.forClaim` / claim settlement mode), enforced before approval and displayed in the dashboard:
+  - `REIMBURSEMENT` (own damage): driving licence, registration certificate, damage photo, garage bill.
+  - `CASHLESS`: driving licence, registration certificate, damage photo (garage bill accepted as optional supporting document).
+- Storage: local disk under `claimflow.storage.documents/<companyId>/<claimId>/<storageKey>`; access is company-scoped and surveyor-visibility enforced.
+
 ### Assumptions / open questions
 - A10: REOPEN is modeled as `CLOSED -> SETTLED` (existing code path). Confirm if a distinct REOPEN status is required by business.
 - A11: Cancellation is terminal in current design. Confirm if any reopen-from-cancelled is needed.
 - A12: Assessment creation is the operational step that produces ASSESSED state; manual ASSESSED transition is not required in normal flow.
+- A13: Claim type for required-document rules is derived from settlement mode (`REIMBURSEMENT` vs `CASHLESS`); garage bill is mandatory only for reimbursement claims. Confirm with mentor if cashless claims must also always provide a garage bill.
 
 ---
 
@@ -227,3 +241,4 @@ A policy is considered in force on the date of loss when the date of loss falls 
 | Version | Date | Author | Change |
 |---|---|---|---|
 | 1.0 (Draft) | 2026-12-11 | Sahil / Codex assist | Initial design document covering required 5 sections |
+| 1.1 | 2026-12-28 | Sahil | Added Week 4 claim document management rules and assumption A13 |

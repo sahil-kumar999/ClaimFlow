@@ -38,8 +38,7 @@ public class DocumentController {
 
     @GetMapping("/missing")
     public ResponseEntity<Map<String, Object>> missing(@RequestParam Long companyId, @PathVariable long claimId) {
-        var missing = documentService.missing(companyId, claimId);
-        return ResponseEntity.ok(Map.of("missing", missing));
+        return ResponseEntity.ok(documentService.requirements(companyId, claimId));
     }
 
     @GetMapping("/{docId}/download")
