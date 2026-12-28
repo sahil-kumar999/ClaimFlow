@@ -10,7 +10,6 @@ RUN npm run build
 FROM maven:3.9.9-eclipse-temurin-21 AS backend
 WORKDIR /app/backend/claims-core/claims-core
 COPY backend/claims-core/claims-core/pom.xml ./
-RUN mvn -B -q dependency:go-offline
 COPY backend/claims-core/claims-core/src ./src
 COPY --from=frontend /app/frontend/dist ./src/main/resources/static
 RUN mvn -B -q -DskipTests package

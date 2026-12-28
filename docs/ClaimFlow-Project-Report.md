@@ -104,3 +104,8 @@ A1–A12 are recorded in `docs/ClaimFlow-Design-Document.md`; notable ones: bran
 ## 10. Supporting documents
 - `docs/ClaimFlow-Design-Document.md` — organisation, branch, roles, numbering, stage sequence, document rules, assumptions A1–A13, approval sign-off section.
 - `docs/ClaimFlow-Demo-Script.md` — 60–90 second demo walkthrough and acceptance checks.
+- `docs/Change-Request-Reply-Template.md` — editable acknowledgement/action-plan template (2-working-day response).
+- `docs/Feedback-Video-Outline.md` — fill-in outline for the mentor's feedback video.
+
+## 11. Render image verification
+The production `Dockerfile` image was built locally (`claimflow-render-check`) and run with the `staging` profile against local PostgreSQL (no Redis/RabbitMQ): `/actuator/health` = `UP`, SPA `/` and `/claims` = `200`, `POST /api/auth/login` = `200`, `GET /api/v1/claims?companyId=1` returned 2 claims. Health indicators for Redis and RabbitMQ are disabled in the staging profile so a PostgreSQL-only Render deployment reports `UP`.
