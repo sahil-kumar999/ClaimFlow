@@ -1,0 +1,4 @@
+row_number,policy_number,disposition,detail
+1,SGI/PNQ/24/900001,LOADED,loaded
+2,SGI/PNQ/24/900002,LOADED,loaded
+3,SGI/PNQ/24/900003,LEFT_OUT,insured name is missing
