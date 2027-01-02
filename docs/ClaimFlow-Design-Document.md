@@ -193,6 +193,72 @@ Allowed transitions (implemented):
 
 ---
 
+## 6. Assessment calculation and rounding
+
+### Rules in plain words
+- The surveyor enters the estimate line by line. A line is a part (with a material), a labour line, or a painting line.
+- Depreciation is worked out for each part from its material. Rubber, nylon, plastic and batteries are 50 percent, fibre is 30 percent, and glass is nil.
+- Metal depends on the age of the vehicle: up to 6 months nil, up to 1 year 5 percent, up to 2 years 10, up to 3 years 15, up to 4 years 25, up to 5 years 35, up to 10 years 40, and above 10 years 50.
+- The age is counted from 1 January of the year of manufacture to the date of loss. The day a vehicle completes a year still belongs to the band that ends on that day.
+- Labour is never depreciated.
+- Painting: if the bill does not show a split, 25 percent is taken as material and the rest as labour. The material is depreciated at 50 percent and the labour is not.
+- If the policy has the zero depreciation add-on, no line is depreciated.
+- The compulsory excess is Rs 1,000 for cars up to 1500 cc, Rs 2,000 for bigger cars, and Rs 100 for two-wheelers. The voluntary excess is added to it. The total excess is deducted once, from the total, not from each line.
+- If the excess is more than the admissible total, the payable amount is zero.
+- The claim is stopped and flagged if the repair estimate is more than 75 percent of the IDV, or if the amount payable is more than the IDV.
+
+### Rounding rule
+- Each line is worked out to six decimal places. No line is rounded to a rupee.
+- The excess is deducted once from the total of the lines.
+- Only the final net amount is rounded, to the nearest rupee, half up. A remainder of exactly 50 paise rounds up.
+- All money is stored as BigDecimal, never as floating point.
+
+### Review cases
+
+#### Case 1: Car without zero depreciation
+
+- Front bumper (plastic): 6,400 × 50% depreciation = 3,200 admissible.
+- Bonnet (metal): 11,800 × 15% depreciation = 10,030 admissible.
+- Windscreen (glass): 7,250 × 0% depreciation = 7,250 admissible.
+- Labour: 4,500 × 0% depreciation = 4,500 admissible.
+- Admissible total = 24,980.
+- Compulsory excess = 1,000.
+- Net payable before rounding = 24,980 − 1,000 = 23,980.
+- Final payable = Rs 23,980.
+- Stop flag = No.
+
+#### Case 2: Two-wheeler with painting and half-up rounding
+
+- Fuel tank (metal): 5,250 × 40% depreciation = 3,150 admissible.
+- Headlamp (plastic): 1,899 × 50% depreciation = 949.50 admissible.
+- Painting: 25% material = 750; after 50% depreciation = 375 admissible.
+- Painting labour: 75% = 2,250 admissible.
+- Other labour: 1,200 admissible.
+- Admissible total = 7,924.50.
+- Compulsory excess = 100.
+- Net before rounding = 7,924.50 − 100 = 7,824.50.
+- Final payable (HALF_UP) = Rs 7,825.
+- Stop flag = No.
+
+#### Case 3: Zero depreciation and 75% IDV stop
+
+- Door (metal): 50,000; zero depreciation applies = 50,000 admissible.
+- Rear bumper (plastic): 20,000; zero depreciation applies = 20,000 admissible.
+- Labour: 10,000 admissible.
+- Admissible total = 80,000.
+- Compulsory excess = 2,000.
+- Net payable = 80,000 − 2,000 = 78,000.
+- 75% of IDV = 75,000.
+- Repair estimate (80,000) exceeds 75% of IDV (75,000).
+- Final payable = Rs 78,000.
+- Stop flag = Yes.
+
+| Case | Admissible total | Net after excess | Payable | Stopped? |
+|---|---:|---:|---:|---|
+| 1 | 24,980.00 | 23,980.00 | 23,980 | No |
+| 2 | 7,924.50 | 7,824.50 | 7,825 | No |
+| 3 | 80,000.00 | 78,000.00 | 78,000 | Yes |
+
 ## Compliance mapping (BRD/assignment)
 - Organisation/Branch/User roles/Claim numbering/Stage sequence: covered in sections 1-5.
 - Company isolation + surveyor-only-assigned visibility: covered in sections 1 and 3.
